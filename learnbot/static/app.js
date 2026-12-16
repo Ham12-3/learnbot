@@ -26,8 +26,98 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
-function addMessage(role, text, extraClass = "") {
-  const msg = el("div", { class: `msg ${role} ${extraClass}`.trim() }, el("div", { class: "bubble", text }));
+// ------------------------------------------------------------------ markdown
+// A small, safe renderer for tutor replies: text is HTML-escaped first, then a
+// fixed set of tags is added. Links and raw HTML are never rendered.
+
+function escapeHTML(text) {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+function renderInline(escaped) {
+  const codes = [];
+  let html = escaped.replace(/`([^`\n]+)`/g, (_, code) => `\u0000${codes.push(code) - 1}\u0000`);
+  html = html
+    .replace(/\*\*(?=\S)([^*\n]+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[^*\w])\*(?=\S)([^*\n]+?)\*(?!\w)/g, "$1<em>$2</em>")
+    .replace(/(^|[^_\w])_(?=\S)([^_\n]+?)_(?!\w)/g, "$1<em>$2</em>");
+  return html.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[Number(i)]}</code>`);
+}
+
+function renderMarkdown(text) {
+  const lines = escapeHTML(text.replace(/\r\n?/g, "\n")).split("\n");
+  const out = [];
+  let paragraph = [];
+  let list = null; // {type: "ul" | "ol", items: []}
+
+  const flushParagraph = () => {
+    if (paragraph.length) out.push(`<p>${paragraph.map(renderInline).join("<br>")}</p>`);
+    paragraph = [];
+  };
+  const flushList = () => {
+    if (list) out.push(`<${list.type}>${list.items.map((i) => `<li>${renderInline(i)}</li>`).join("")}</${list.type}>`);
+    list = null;
+  };
+  const flush = () => { flushParagraph(); flushList(); };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const fence = line.match(/^\s*```/);
+    if (fence) {
+      flush();
+      const code = [];
+      while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i]);
+      out.push(`<pre><code>${code.join("\n")}</code></pre>`);
+      continue;
+    }
+    const heading = line.match(/^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/);
+    const bullet = line.match(/^\s*[-*+]\s+(.*)$/);
+    const numbered = line.match(/^\s*\d+[.)]\s+(.*)$/);
+    if (/^\s*$/.test(line)) {
+      flush();
+    } else if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) {
+      flush();
+      out.push("<hr>");
+    } else if (heading) {
+      flush();
+      const level = Math.min(heading[1].length + 2, 6); // # -> h3, so replies never outrank the page title
+      out.push(`<h${level}>${renderInline(heading[2])}</h${level}>`);
+    } else if (bullet || numbered) {
+      flushParagraph();
+      const type = bullet ? "ul" : "ol";
+      if (list && list.type !== type) flushList();
+      list = list || { type, items: [] };
+      list.items.push((bullet || numbered)[1]);
+    } else if (/^\s*&gt;\s?/.test(line)) {
+      flush();
+      out.push(`<blockquote>${renderInline(line.replace(/^\s*&gt;\s?/, ""))}</blockquote>`);
+    } else if (list && /^\s{2,}\S/.test(line)) {
+      list.items[list.items.length - 1] += " " + line.trim(); // wrapped list item
+    } else {
+      flushList();
+      paragraph.push(line);
+    }
+  }
+  flush();
+  return out.join("");
+}
+
+function inlineMarkdown(tag, className, text) {
+  const node = el(tag, { class: className });
+  node.innerHTML = renderInline(escapeHTML(text));
+  return node;
+}
+
+function markdownBubble(text) {
+  const bubble = el("div", { class: "bubble md" });
+  bubble.innerHTML = renderMarkdown(text); // safe: renderMarkdown escapes all input first
+  return bubble;
+}
+
+function addMessage(role, text, extraClass = "", markdown = false) {
+  const bubble = markdown ? markdownBubble(text) : el("div", { class: "bubble", text });
+  const msg = el("div", { class: `msg ${role} ${extraClass}`.trim() }, bubble);
   log.append(msg);
   msg.scrollIntoView({ behavior: "smooth", block: "end" });
   return msg;
@@ -97,7 +187,7 @@ $("composer").addEventListener("submit", async (event) => {
     if (data.redacted_message !== message) {
       userMsg.append(el("div", { class: "note", text: `Sent to the tutor as: ${data.redacted_message}` }));
     }
-    const bot = addMessage("bot", data.reply);
+    const bot = addMessage("bot", data.reply, "", true);
     bot.append(reportPanel(data.guard_report));
     state.history.push({ role: "user", content: data.redacted_message }, { role: "assistant", content: data.reply });
   } catch (error) {
@@ -164,7 +254,7 @@ $("quiz-form").addEventListener("submit", async (event) => {
 function renderQuiz(quiz) {
   const name = `quiz-${Date.now()}`;
   const items = quiz.questions.map((q, qi) => el("li", {},
-    el("div", { class: "q", text: q.question }),
+    inlineMarkdown("div", "q", q.question),
     ...q.options.map((option, oi) => el("label", { class: "opt" },
       el("input", { type: "radio", name: `${name}-${qi}`, value: String(oi) }),
       document.createTextNode(` ${option}`))),
@@ -184,7 +274,7 @@ function renderQuiz(quiz) {
       });
       if (chosen && Number(chosen.value) === q.correct_option_index) correct += 1;
       const why = item.querySelector(".why");
-      why.textContent = q.explanation;
+      why.innerHTML = renderInline(escapeHTML(q.explanation));
       why.hidden = false;
     });
     score.textContent = `You scored ${correct} / ${quiz.questions.length}`;
