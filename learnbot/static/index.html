@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>learnbot</title>
+  <link rel="stylesheet" href="/static/styles.css?v=0.1.1">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo" aria-hidden="true">◆</span>
+        <div>
+          <h1>learnbot</h1>
+          <p class="tagline">Your study tutor. Every message is checked by Guardrails.</p>
+        </div>
+      </div>
+      <div class="controls">
+        <div class="mode-switch" role="radiogroup" aria-label="Tutor mode">
+          <button type="button" role="radio" aria-checked="true" data-mode="explain" class="active">Explain</button>
+          <button type="button" role="radio" aria-checked="false" data-mode="homework_help">Homework help</button>
+        </div>
+        <button type="button" id="quiz-open" class="secondary">Quiz me</button>
+      </div>
+    </header>
+
+    <p class="mode-hint" id="mode-hint">Explain mode: ask about any topic and get a clear explanation with examples.</p>
+
+    <main id="log" class="log" aria-live="polite">
+      <div class="msg bot intro">
+        <div class="bubble">Hi! What would you like to learn about today? Try “How does photosynthesis work?” or switch to <strong>Homework help</strong> and share a problem you're stuck on.</div>
+      </div>
+    </main>
+
+    <form id="quiz-form" class="quiz-form" hidden>
+      <label>Topic <input id="quiz-topic" type="text" maxlength="200" placeholder="e.g. fractions, the water cycle" required></label>
+      <label>Difficulty
+        <select id="quiz-difficulty">
+          <option value="easy">Easy</option>
+          <option value="medium" selected>Medium</option>
+          <option value="hard">Hard</option>
+        </select>
+      </label>
+      <label>Questions <input id="quiz-count" type="number" min="1" max="10" value="5"></label>
+      <button type="submit">Make quiz</button>
+      <button type="button" id="quiz-cancel" class="link">Cancel</button>
+    </form>
+
+    <form id="composer" class="composer">
+      <textarea id="input" rows="2" maxlength="4000" placeholder="Ask a question…" aria-label="Your message" required></textarea>
+      <button type="submit" id="send">Send</button>
+    </form>
+  </div>
+  <script src="/static/app.js?v=0.1.1"></script>
+</body>
+</html>
